@@ -1,6 +1,7 @@
 """Fetch ECMWF Open Data IFS 0.1 deg precipitation, crop to the states box, and build per-hexagon series."""
 import os
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -20,6 +21,18 @@ def latest_run(param: str) -> datetime:
     return latest.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def _retrieve_with_retry(tries: int = 3, wait: float = 60.0, **request):
+    """Open Data retrieve, retried (3 tries, 60 s back-off) because the CDN occasionally drops a long download."""
+    for attempt in range(1, tries + 1):
+        try:
+            return Client("ecmwf").retrieve(**request)
+        except Exception as exc:
+            if attempt == tries:
+                raise
+            print(f"retrieve failed ({exc!r}), retry {attempt}/{tries - 1} in {wait:.0f} s", flush=True)
+            time.sleep(wait)
+
+
 def fetch(param: Literal["tp", "sf"], run: datetime, out: Path) -> Path:
     """Retrieve the global GRIB, crop to BOX, write NetCDF variable `mm` [step, lat, lon] (lon -180..180 ascending)."""
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
@@ -27,8 +40,8 @@ def fetch(param: Literal["tp", "sf"], run: datetime, out: Path) -> Path:
     w, e, s, n = BOX
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         grib = os.path.join(tmp, f"{param}.grib2")
-        Client("ecmwf").retrieve(date=run.strftime("%Y%m%d"), time=run.hour, step=STEPS, stream="oper",
-                                 type="fc", levtype="sfc", param=param, resol="0p1", target=grib)
+        _retrieve_with_retry(date=run.strftime("%Y%m%d"), time=run.hour, step=STEPS, stream="oper",
+                             type="fc", levtype="sfc", param=param, resol="0p1", target=grib)
         ds = xr.open_dataset(grib, engine="cfgrib", backend_kwargs={"indexpath": ""})
         da = ds[param]
         steps = (da.step.values / np.timedelta64(1, "h")).astype(int)

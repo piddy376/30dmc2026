@@ -17,3 +17,33 @@ def test_series_constant_rate():
     t, rate, total = series(acc, steps, fph=2)
     assert len(t) == 481 and np.allclose(rate[:, 0], 0.5) and np.allclose(rate[:, 1], 1.0)
     assert np.isclose(total[-1, 1], 240.0)
+
+
+def test_retrieve_retries_then_succeeds(monkeypatch):
+    from make_your_own import fields
+    calls = []
+
+    class Flaky:
+        def __init__(self, *_): pass
+        def retrieve(self, **kw):
+            calls.append(kw)
+            if len(calls) < 3: raise OSError("dropped")
+            return "ok"
+
+    monkeypatch.setattr(fields, "Client", Flaky)
+    monkeypatch.setattr(fields.time, "sleep", lambda s: None)
+    assert fields._retrieve_with_retry(param="tp") == "ok" and len(calls) == 3
+
+
+def test_retrieve_gives_up_after_three(monkeypatch):
+    import pytest
+    from make_your_own import fields
+
+    class Dead:
+        def __init__(self, *_): pass
+        def retrieve(self, **kw): raise OSError("down")
+
+    monkeypatch.setattr(fields, "Client", Dead)
+    monkeypatch.setattr(fields.time, "sleep", lambda s: None)
+    with pytest.raises(OSError):
+        fields._retrieve_with_retry(param="tp")
