@@ -77,7 +77,7 @@ a{color:var(--acc)}
   var $=function(id){return document.getElementById(id)};
   var sel=$('country'),vid=$('vid'),dry=$('dry'),late=$('late'),vmsg=$('vmsg'),save=$('save'),dl=$('dl'),status=$('status');
   var states=[],byIso={},cur={c:null,v:'rain'},rv='',ready=null,token=0,curUrl='';
-  var cache={},order=[];            // url -> {file,obj}; small, current selection never evicted
+  var cache={},order=[];            // url -> {p:Promise,file,obj}; small, current selection never evicted
   var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   var touch=!!(window.matchMedia&&matchMedia('(pointer: coarse)').matches);
 
@@ -120,7 +120,7 @@ a{color:var(--acc)}
   function evict(){
     while(order.length>4){
       var i=order[0]===curUrl?1:0,u=order.splice(i,1)[0];
-      URL.revokeObjectURL(cache[u].obj);delete cache[u];
+      if(cache[u]){if(cache[u].obj)URL.revokeObjectURL(cache[u].obj);delete cache[u]}
     }
   }
   function show(url,entry){
@@ -128,14 +128,22 @@ a{color:var(--acc)}
     vid.dataset.src=url;vid.src=entry.obj;
     var p=vid.play();if(p&&p.catch)p.catch(function(){});
   }
+  function load(url,name){
+    // one in-flight/finished entry per URL: a repeat request awaits the same promise
+    if(cache[url])return cache[url].p;
+    var entry=cache[url]={};order.push(url);
+    entry.p=fetch(url).then(function(r){if(!r.ok)throw new Error(r.status);return r.blob()}).then(function(b){
+      entry.file=new File([b],name,{type:'video/mp4'});entry.obj=URL.createObjectURL(b);
+      if(cache[url]!==entry){URL.revokeObjectURL(entry.obj);throw new Error('evicted')}
+      evict();return entry;
+    },function(e){if(cache[url]===entry){delete cache[url];var i=order.indexOf(url);if(i>=0)order.splice(i,1)}throw e});
+    return entry.p;
+  }
   function prefetch(url,name,mine){
     ready=null;save.disabled=true;label();
-    if(cache[url]){ready=cache[url].file;save.disabled=false;label();show(url,cache[url]);return}
-    fetch(url).then(function(r){if(!r.ok)throw new Error(r.status);return r.blob()}).then(function(b){
-      var file=new File([b],name,{type:'video/mp4'});
-      cache[url]={file:file,obj:URL.createObjectURL(b)};order.push(url);evict();
+    load(url,name).then(function(entry){
       if(mine!==token)return;                       // selection changed while this was loading
-      ready=file;save.disabled=false;label();show(url,cache[url]);
+      ready=entry.file;save.disabled=false;label();show(url,entry);
     }).catch(function(){
       if(mine!==token)return;
       save.textContent='Video not available';msg('Could not load the video, try again later.');
