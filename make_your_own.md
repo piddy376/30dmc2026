@@ -9,7 +9,7 @@ authors:
 <img src="assets/ECMWF_Core_Logo_RGB.png" width="170" alt="ECMWF logo">
 
 > ⚠️ **Just for fun — not an official ECMWF product.** Claude (Anthropic) helped build
-> these notebooks. They are **not** official ECMWF notebooks and are **not** supported by
+> this page and its videos. They are **not** official ECMWF products and are **not** supported by
 > ECMWF — a personal [#30DayMapChallenge](https://30daymapchallenge.com/) experiment.
 
 Every day, the latest ECMWF 9 km forecast is turned into a short video of 3D hexagons: columns grow as the
