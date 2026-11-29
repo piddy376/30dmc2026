@@ -34,7 +34,7 @@ jobs:
       - run: pip install -r make_your_own/requirements.txt
       - id: plan
         env:
-          COUNTRIES: ${{ inputs.countries || (github.event_name == 'push' && 'lu,it,tr') || 'all' }}
+          COUNTRIES: ${{ inputs.countries || (github.event_name == 'push' && 'all') || 'all' }}
         run: |
           python - <<'PY'
           import json, os
