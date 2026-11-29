@@ -202,8 +202,7 @@ jobs:
 
   keepalive:
     # GitHub disables scheduled workflows after 60 days without repo activity; this workflow only pushes to
-    # the other repo, so re-enable itself on every scheduled run (also when publish is skipped).
-    needs: plan
+    # the other repo, so re-enable itself on every scheduled run, independent of plan/publish (also when they fail or skip).
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
