@@ -1,6 +1,10 @@
 name: make-your-own
 
 on:
+  # TEMPORARY: dry-run trigger, because workflow_dispatch needs the file on the default branch. Remove before merge.
+  push:
+    branches: [make-your-own]
+    paths: [.github/workflows/make-your-own.yml]
   workflow_dispatch:
     inputs:
       countries:
@@ -30,7 +34,7 @@ jobs:
       - run: pip install -r make_your_own/requirements.txt
       - id: plan
         env:
-          COUNTRIES: ${{ inputs.countries || 'all' }}
+          COUNTRIES: ${{ inputs.countries || (github.event_name == 'push' && 'lu,it,tr') || 'all' }}
         run: |
           python - <<'PY'
           import json, os
