@@ -20,7 +20,8 @@ select{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-
 .toggle button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
 :focus-visible{outline:3px solid #8ab8e0;outline-offset:2px}
 .frame{background:var(--land);border-radius:8px;aspect-ratio:1080/1350;overflow:hidden;position:relative}
-.frame img{width:100%;height:100%;object-fit:contain;display:block}
+.frame video{width:100%;height:100%;object-fit:contain;display:block;background:var(--land)}
+.dl{display:block;text-align:center;margin:12px 0 0;padding:10px}
 .note{margin:0 0 12px;padding:10px 12px;border-left:3px solid var(--acc);background:var(--land);color:var(--ink);font-size:.95rem}
 .note[hidden]{display:none}
 .run{color:var(--mut);font-size:.9rem;margin:8px 0 16px}
@@ -51,12 +52,17 @@ a{color:var(--acc)}
   </div>
 
   <div class="frame">
-    <img id="poster" alt="">
-      </div>
+    <video id="vid" muted autoplay loop playsinline preload="auto" aria-label="Animated forecast hexagons"></video>
+  </div>
   <p class="run" id="run"></p>
 
-  <p id="dry" class="note" hidden></p>
-  <button type="button" id="save">Save video</button>
+  <div role="status" aria-live="polite">
+    <p id="late" class="note" hidden></p>
+    <p id="dry" class="note" hidden></p>
+    <p id="vmsg" class="note" hidden></p>
+  </div>
+  <button type="button" id="save" disabled>Preparing...</button>
+  <a id="dl" class="dl" href="#" download>Download MP4</a>
   <p id="status" role="status" aria-live="polite"></p>
 </div>
 
@@ -69,15 +75,22 @@ a{color:var(--acc)}
 <script>
 (function(){
   var $=function(id){return document.getElementById(id)};
-  var sel=$('country'),poster=$('poster'),dry=$('dry'),save=$('save'),status=$('status');
-  var states=[],byIso={},cur={c:null,v:'rain'};
+  var sel=$('country'),vid=$('vid'),dry=$('dry'),late=$('late'),vmsg=$('vmsg'),save=$('save'),dl=$('dl'),status=$('status');
+  var states=[],byIso={},cur={c:null,v:'rain'},rv='',ready=null,token=0,curUrl='';
+  var cache={},order=[];            // url -> {file,obj}; small, current selection never evicted
   var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var touch=!!(window.matchMedia&&matchMedia('(pointer: coarse)').matches);
 
   function fmtRun(r){
     var m=/^(\d{4})-(\d\d)-(\d\d)T(\d\d)/.exec(r||'');
     if(!m)return '';
     return 'Run: '+parseInt(m[3],10)+' '+MONTHS[parseInt(m[2],10)-1]+' '+m[1]+' '+m[4]+' UTC';
   }
+  function fmtDate(r){
+    var m=/^(\d{4})-(\d\d)-(\d\d)/.exec(r||'');
+    return m?parseInt(m[3],10)+' '+MONTHS[parseInt(m[2],10)-1]+' '+m[1]:'an earlier run';
+  }
+  function bust(u){return u+(rv?'?r='+encodeURIComponent(rv):'')}
   function opt(s){var o=document.createElement('option');o.value=s.iso;o.textContent=s.name;return o}
   function group(label,key){
     var g=document.createElement('optgroup');g.label=label;
@@ -94,17 +107,54 @@ a{color:var(--acc)}
     var p=new URLSearchParams();p.set('c',cur.c);p.set('v',cur.v);
     try{history.replaceState(null,'','?'+p.toString())}catch(e){}
   }
+  function fileName(){return cur.c+'_'+cur.v+'.mp4'}
+  function label(){
+    if(!ready){save.textContent='Preparing...';return}
+    save.textContent=(touch&&canShareFile(ready))?'Save to Photos / share':'Save video';
+  }
+  function canShareFile(f){
+    try{return !!(navigator.canShare&&navigator.canShare({files:[f]}))}catch(e){return false}
+  }
+  function msg(text){vmsg.hidden=!text;vmsg.textContent=text||''}
+
+  function evict(){
+    while(order.length>4){
+      var i=order[0]===curUrl?1:0,u=order.splice(i,1)[0];
+      URL.revokeObjectURL(cache[u].obj);delete cache[u];
+    }
+  }
+  function show(url,entry){
+    if(vid.dataset.src===url)return;
+    vid.dataset.src=url;vid.src=entry.obj;
+    var p=vid.play();if(p&&p.catch)p.catch(function(){});
+  }
+  function prefetch(url,name,mine){
+    ready=null;save.disabled=true;label();
+    if(cache[url]){ready=cache[url].file;save.disabled=false;label();show(url,cache[url]);return}
+    fetch(url).then(function(r){if(!r.ok)throw new Error(r.status);return r.blob()}).then(function(b){
+      var file=new File([b],name,{type:'video/mp4'});
+      cache[url]={file:file,obj:URL.createObjectURL(b)};order.push(url);evict();
+      if(mine!==token)return;                       // selection changed while this was loading
+      ready=file;save.disabled=false;label();show(url,cache[url]);
+    }).catch(function(){
+      if(mine!==token)return;
+      save.textContent='Video not available';msg('Could not load the video, try again later.');
+    });
+  }
   function render(){
-    var s=byIso[cur.c],e=s[cur.v];
+    var s=byIso[cur.c],e=s[cur.v],url=bust(e.mp4),mine=++token;curUrl=url;
     sel.value=cur.c;
     ['rain','snow'].forEach(function(k){$('v-'+k).setAttribute('aria-pressed',String(k===cur.v))});
-    poster.src=e.poster;
-    poster.alt='Still frame of the '+cur.v+' forecast hexagons for '+s.name;
-    save.disabled=false;
+    msg('');status.textContent='';
+    vid.removeAttribute('src');delete vid.dataset.src;vid.load();
+    vid.poster=bust(e.poster);
+    vid.setAttribute('aria-label','Animated '+cur.v+' forecast hexagons for '+s.name);
+    var probe=new Image();probe.onerror=function(){if(mine===token)msg('The preview image could not be loaded.')};probe.src=bust(e.poster);
+    dl.href=url;dl.setAttribute('download',fileName());
     if(e.has_precip){dry.hidden=true}
     else{dry.hidden=false;dry.textContent='No '+cur.v+' forecast for '+s.name+' in this run'}
-    status.textContent='';
     writeUrl();
+    prefetch(url,fileName(),mine);
   }
   function download(file){
     var a=document.createElement('a'),u=URL.createObjectURL(file);
@@ -112,33 +162,35 @@ a{color:var(--acc)}
     setTimeout(function(){URL.revokeObjectURL(u)},10000);
   }
   save.addEventListener('click',function(){
-    var s=byIso[cur.c],e=s[cur.v];
-    var name=cur.c+'_'+cur.v+'.mp4';
-    save.disabled=true;status.textContent='Getting your video...';
-    fetch(e.mp4).then(function(r){if(!r.ok)throw new Error(r.status);return r.blob()}).then(function(b){
-      var file=new File([b],name,{type:'video/mp4'});
-      var title=s.name+' '+cur.v+' forecast';
-      if(navigator.canShare&&navigator.canShare({files:[file]})){
-        return navigator.share({files:[file],title:title}).then(function(){status.textContent=''}).catch(function(err){
-          if(err&&err.name==='AbortError'){status.textContent='';return}
-          download(file);status.textContent='Saved as '+name;
-        });
-      }
-      download(file);status.textContent='Saved as '+name;
-    }).catch(function(){status.textContent='Could not get the video, try again.'})
-    .then(function(){save.disabled=false});
+    var file=ready;if(!file)return;status.textContent='';
+    var s=byIso[cur.c],title=s.name+' '+cur.v+' forecast';
+    if(touch&&canShareFile(file)){
+      // called synchronously inside the tap, so iOS keeps user activation
+      navigator.share({files:[file],title:title}).then(function(){status.textContent=''}).catch(function(err){
+        var n=err&&err.name;
+        if(n==='AbortError')return;
+        if(n==='NotAllowedError'){status.textContent='Tap Save again';return}
+        status.textContent='Could not share, use Download MP4 below.';
+      });
+      return;
+    }
+    download(file);status.textContent='Saved as '+file.name;
   });
   sel.addEventListener('change',function(){cur.c=sel.value;render()});
   document.querySelectorAll('.toggle button').forEach(function(b){
     b.addEventListener('click',function(){cur.v=b.dataset.v;render()});
   });
+  vid.addEventListener('error',function(){if(vid.getAttribute('src'))msg('The video could not be played, use Download MP4.')});
 
   fetch('manifest.json',{cache:'no-cache'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()}).then(function(m){
     states=(m.states||[]).slice();
     if(!states.length)throw new Error('empty');
     states.forEach(function(s){byIso[s.iso]=s});
+    rv=m.run||'';
     group('Member States','MS');group('Co-operating States','CS');
     $('run').textContent=fmtRun(m.run);
+    var t=Date.parse(m.run||'');
+    if(!isNaN(t)&&Date.now()-t>36*3600*1000){late.hidden=false;late.textContent='These are from '+fmtDate(m.run)+'; today\'s videos are late.'}
     readUrl();
     $('app').hidden=false;
     render();
