@@ -1,0 +1,12 @@
+ecmwf-opendata>=0.3.35
+cfgrib
+xarray
+netcdf4
+cartopy>=0.25
+matplotlib
+shapely>=2
+h3>=4
+qrcode
+pillow
+numpy
+pytest
