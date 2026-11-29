@@ -32,6 +32,7 @@ project:
         - file: day20_hexagons.ipynb
         - file: day20_hexagons_italy.ipynb
         - file: day20_hexagons_alps.ipynb
+        - file: make_your_own.md
         - file: day20_healpix_nesting.ipynb
         - file: day22_projections.ipynb
         - file: day23_taste_eiswein.ipynb

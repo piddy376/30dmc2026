@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Make your own rain and snow hexagons</title>
+<meta name="description" content="Pick your country and save a ready-made video of the ten-day rain or snow forecast as 3D hexagons.">
+<style>
+:root{--bg:#ffffff;--ink:#222222;--mut:#6b6b6b;--acc:#1f6fae;--line:#d9dee3;--land:#f3f5f7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 32px}
+.logo{height:34px;width:auto;display:block;margin-bottom:16px}
+h1{font-size:1.5rem;line-height:1.2;margin:0 0 8px}
+.lede{margin:0 0 20px;color:var(--mut)}
+label.field{display:block;font-weight:600;margin-bottom:6px}
+select{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.toggle{display:flex;gap:8px;margin:16px 0}
+.toggle button{flex:1;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
+.toggle button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
+:focus-visible{outline:3px solid #8ab8e0;outline-offset:2px}
+.frame{background:var(--land);border-radius:8px;aspect-ratio:1080/1350;overflow:hidden;position:relative}
+.frame img{width:100%;height:100%;object-fit:contain;display:block}
+.msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--mut);background:var(--land)}
+.msg[hidden]{display:none}
+.run{color:var(--mut);font-size:.9rem;margin:8px 0 16px}
+#save{width:100%;font:inherit;font-weight:600;padding:14px;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer}
+#save:disabled{background:#b9c4cf;cursor:not-allowed}
+#status{min-height:1.5em;margin:8px 0 0;color:var(--mut);font-size:.9rem}
+#error{padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--land)}
+footer{margin-top:28px;padding-top:16px;border-top:1px solid var(--line);color:var(--mut);font-size:.8rem}
+footer p{margin:0 0 8px}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+<img class="logo" src="ECMWF_Core_Logo_RGB.png" alt="ECMWF logo">
+<h1>Make your own rain and snow hexagons</h1>
+<p class="lede">Pick your country and save a ready-made video of the next ten days of rain or snow, built from ECMWF's open forecast. Post it wherever you like.</p>
+
+<p id="error" role="alert" hidden>Today's videos are not ready yet, try again later</p>
+
+<div id="app" hidden>
+  <label class="field" for="country">Country</label>
+  <select id="country"></select>
+
+  <div class="toggle" role="group" aria-label="Rain or snow">
+    <button type="button" id="v-rain" data-v="rain" aria-pressed="true">Rain</button>
+    <button type="button" id="v-snow" data-v="snow" aria-pressed="false">Snow</button>
+  </div>
+
+  <div class="frame">
+    <img id="poster" alt="">
+    <div class="msg" id="dry" hidden></div>
+  </div>
+  <p class="run" id="run"></p>
+
+  <button type="button" id="save">Save video</button>
+  <p id="status" role="status" aria-live="polite"></p>
+</div>
+
+<footer>
+  <p>Data: ECMWF IFS 9 km open data, CC BY 4.0. © ECMWF · Source: www.ecmwf.int</p>
+  <p>Just for fun, not an official ECMWF product.</p>
+  <p>How it is made: <a href="https://piddy376.github.io/30dmc2026/day20_hexagons_italy">Day 20 Italy notebook</a> · <a href="https://piddy376.github.io/30dmc2026/day20_hexagons_alps">Day 20 Alps notebook</a></p>
+</footer>
+</main>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var sel=$('country'),poster=$('poster'),dry=$('dry'),save=$('save'),status=$('status');
+  var states=[],byIso={},cur={c:null,v:'rain'};
+  var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  function fmtRun(r){
+    var m=/^(\d{4})-(\d\d)-(\d\d)T(\d\d)/.exec(r||'');
+    if(!m)return '';
+    return 'Run: '+parseInt(m[3],10)+' '+MONTHS[parseInt(m[2],10)-1]+' '+m[1]+' '+m[4]+' UTC';
+  }
+  function opt(s){var o=document.createElement('option');o.value=s.iso;o.textContent=s.name;return o}
+  function group(label,key){
+    var g=document.createElement('optgroup');g.label=label;
+    states.filter(function(s){return s.group===key}).forEach(function(s){g.appendChild(opt(s))});
+    if(g.children.length)sel.appendChild(g);
+  }
+  function readUrl(){
+    var p=new URLSearchParams(location.search);
+    var c=(p.get('c')||'').toLowerCase(),v=p.get('v');
+    cur.c=byIso[c]?c:states[0].iso;
+    cur.v=v==='snow'?'snow':'rain';
+  }
+  function writeUrl(){
+    var p=new URLSearchParams();p.set('c',cur.c);p.set('v',cur.v);
+    try{history.replaceState(null,'','?'+p.toString())}catch(e){}
+  }
+  function render(){
+    var s=byIso[cur.c],e=s[cur.v];
+    sel.value=cur.c;
+    ['rain','snow'].forEach(function(k){$('v-'+k).setAttribute('aria-pressed',String(k===cur.v))});
+    poster.src=e.poster;
+    poster.alt='Still frame of the '+cur.v+' forecast hexagons for '+s.name;
+    if(e.has_precip){dry.hidden=true;save.disabled=false}
+    else{dry.hidden=false;dry.textContent='No '+cur.v+' forecast for '+s.name+' in this run';save.disabled=true}
+    status.textContent='';
+    writeUrl();
+  }
+  function download(file){
+    var a=document.createElement('a'),u=URL.createObjectURL(file);
+    a.href=u;a.download=file.name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(u)},10000);
+  }
+  save.addEventListener('click',function(){
+    var s=byIso[cur.c],e=s[cur.v];
+    if(!e.has_precip)return;
+    var name=cur.c+'_'+cur.v+'.mp4';
+    save.disabled=true;status.textContent='Getting your video...';
+    fetch(e.mp4).then(function(r){if(!r.ok)throw new Error(r.status);return r.blob()}).then(function(b){
+      var file=new File([b],name,{type:'video/mp4'});
+      var title=s.name+' '+cur.v+' forecast';
+      if(navigator.canShare&&navigator.canShare({files:[file]})){
+        return navigator.share({files:[file],title:title}).then(function(){status.textContent=''}).catch(function(err){
+          status.textContent=(err&&err.name==='AbortError')?'':'Could not open the share sheet, try again.';
+        });
+      }
+      download(file);status.textContent='Saved as '+name;
+    }).catch(function(){status.textContent='Could not get the video, try again.'})
+    .then(function(){save.disabled=!byIso[cur.c][cur.v].has_precip});
+  });
+  sel.addEventListener('change',function(){cur.c=sel.value;render()});
+  document.querySelectorAll('.toggle button').forEach(function(b){
+    b.addEventListener('click',function(){cur.v=b.dataset.v;render()});
+  });
+
+  fetch('manifest.json',{cache:'no-cache'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()}).then(function(m){
+    states=(m.states||[]).slice();
+    if(!states.length)throw new Error('empty');
+    states.forEach(function(s){byIso[s.iso]=s});
+    group('Member States','MS');group('Co-operating States','CS');
+    $('run').textContent=fmtRun(m.run);
+    readUrl();
+    $('app').hidden=false;
+    render();
+  }).catch(function(){
+    $('error').hidden=false;
+  });
+})();
+</script>
+</body>
+</html>
