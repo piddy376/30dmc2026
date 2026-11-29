@@ -1,10 +1,11 @@
 name: make-your-own
 
 on:
-  # TEMPORARY: dry-run trigger, because workflow_dispatch needs the file on the default branch. Remove before merge.
-  push:
-    branches: [make-your-own]
-    paths: [.github/workflows/make-your-own.yml]
+  schedule:
+    # 08:30 UTC: main run, after the 00 UTC forecast is normally complete on Open Data.
+    # 11:30 UTC: retry for a late 00 UTC run; the plan job skips it when the live site already shows that run.
+    - cron: "30 8 * * *"
+    - cron: "30 11 * * *"
   workflow_dispatch:
     inputs:
       countries:
@@ -36,7 +37,7 @@ jobs:
       - run: pip install -r make_your_own/requirements.txt
       - id: plan
         env:
-          COUNTRIES: ${{ inputs.countries || (github.event_name == 'push' && 'all') || 'all' }}
+          COUNTRIES: ${{ inputs.countries || 'all' }}
           EVENT: ${{ github.event_name }}
         run: |
           python - <<'PY'
@@ -198,3 +199,17 @@ jobs:
       - name: Remove deploy key
         if: always()
         run: rm -f ~/.ssh/id_videos
+
+  keepalive:
+    # GitHub disables scheduled workflows after 60 days without repo activity; this workflow only pushes to
+    # the other repo, so re-enable itself on every scheduled run (also when publish is skipped).
+    needs: plan
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/make-your-own.yml/enable"
