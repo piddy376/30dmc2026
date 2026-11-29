@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import subprocess
 from datetime import datetime
 
@@ -49,3 +50,10 @@ def test_render_small_country_uses_res6(tmp_path):
     assert r.res == 6 and r.n_hex >= 60
     meta = json.loads((tmp_path / "lu_rain.json").read_text())
     assert meta["mp4"] == "lu_rain.mp4" and meta["poster"] == "lu_rain.png" and meta["n_hex"] == r.n_hex
+
+
+def test_printed_url_beside_qr():
+    from make_your_own import render as R
+    src = Path(R.__file__).read_text()
+    assert R.PAGE_TEXT == "piddy376.github.io/30dmc2026-videos" and R.PAGE_URL.endswith(R.PAGE_TEXT + "/")
+    assert "PAGE_TEXT" in src.split("qr.add_data")[1]          # drawn on the frame, not just defined

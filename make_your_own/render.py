@@ -32,6 +32,7 @@ from .geometry import HexIndex, choose_res, country_shape, hexagons
 from .states import State
 
 PAGE_URL = "https://piddy376.github.io/30dmc2026-videos/"
+PAGE_TEXT = "piddy376.github.io/30dmc2026-videos"   # printed beside the QR code
 FOOTER = ("© ECMWF · Source: www.ecmwf.int · IFS 9 km open data · CC BY 4.0 · "
           "Just for fun, not an official ECMWF product")
 BG, INK, MUT, LAND, COAST, EDGE = "#ffffff", "#222222", "#6b6b6b", "#f3f5f7", "#111111", "#ffffff"
@@ -195,8 +196,9 @@ def render(state: State, var: Literal["rain", "snow"], run: datetime, steps_h, l
         q = 0.80
         qx = fig.add_axes([1 - (MARGIN + q) / W, 0.12 / H, q / W, q / H]); qx.axis("off")
         qx.imshow(np.array(qr.make_image(fill_color="#0b1d33", back_color="white").convert("RGB")), interpolation="nearest")
-        fig.text(1 - (MARGIN + q + 0.12) / W, (0.12 + q / 2) / H, "Make your own", fontsize=11, fontweight="bold",
-                 color=INK, ha="right", va="center")
+        tx = 1 - (MARGIN + q + 0.12) / W
+        fig.text(tx, (0.12 + q * 0.68) / H, "Make your own:", fontsize=12, fontweight="bold", color=INK, ha="right", va="center")
+        fig.text(tx, (0.12 + q * 0.30) / H, PAGE_TEXT, fontsize=12, color=INK, ha="right", va="center", gid="page-url")
         cax = fig.add_axes([MARGIN / W, 0.62 / H, 0.30, 0.13 / H])
         cb = fig.colorbar(mcm.ScalarMappable(norm=cnorm, cmap=cmap), cax=cax, orientation="horizontal", extend="max")
         cb.set_ticks([x for x in matplotlib.ticker.MaxNLocator(5).tick_values(0, cnorm.vmax) if x <= cnorm.vmax * 0.92])
