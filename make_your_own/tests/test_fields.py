@@ -47,3 +47,21 @@ def test_retrieve_gives_up_after_three(monkeypatch):
     monkeypatch.setattr(fields.time, "sleep", lambda s: None)
     with pytest.raises(OSError):
         fields._retrieve_with_retry(param="tp")
+
+
+def test_latest_run_retries(monkeypatch):
+    from datetime import datetime
+    from make_your_own import fields
+    calls = []
+
+    class Flaky:
+        def __init__(self, *_): pass
+        def latest(self, **kw):
+            calls.append(kw)
+            if len(calls) < 3: raise OSError("dropped")
+            return datetime(2026, 11, 29, 12)
+
+    sleeps = []
+    monkeypatch.setattr(fields, "Client", Flaky)
+    monkeypatch.setattr(fields.time, "sleep", sleeps.append)
+    assert fields.latest_run("tp") == datetime(2026, 11, 29) and len(calls) == 3 and sleeps == [60.0, 60.0]

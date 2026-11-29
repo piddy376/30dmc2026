@@ -14,23 +14,29 @@ STEPS = list(range(0, 145, 3)) + list(range(150, 241, 6))
 BOX = (-26.0, 48.0, 27.0, 72.0)  # W, E, S, N; covers all 35 home territories
 
 
+def _with_retry(call, what: str, tries: int = 3, wait: float = 60.0):
+    """Run call(), retried (3 tries, 60 s back-off) because the Open Data CDN occasionally drops a request."""
+    for attempt in range(1, tries + 1):
+        try:
+            return call()
+        except Exception as exc:
+            if attempt == tries:
+                raise
+            print(f"{what} failed ({exc!r}), retry {attempt}/{tries - 1} in {wait:.0f} s", flush=True)
+            time.sleep(wait)
+
+
 def latest_run(param: str) -> datetime:
     """Most recent complete 00 UTC run (the latest run with step 240, forced to 00 UTC)."""
-    latest = Client("ecmwf").latest(stream="oper", type="fc", step=240, param=param, resol="0p1")
+    latest = _with_retry(
+        lambda: Client("ecmwf").latest(stream="oper", type="fc", step=240, param=param, resol="0p1"), "latest")
     # latest() only returns runs whose step 240 exists, so the 00 UTC of that day is always complete
     return latest.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 def _retrieve_with_retry(tries: int = 3, wait: float = 60.0, **request):
-    """Open Data retrieve, retried (3 tries, 60 s back-off) because the CDN occasionally drops a long download."""
-    for attempt in range(1, tries + 1):
-        try:
-            return Client("ecmwf").retrieve(**request)
-        except Exception as exc:
-            if attempt == tries:
-                raise
-            print(f"retrieve failed ({exc!r}), retry {attempt}/{tries - 1} in {wait:.0f} s", flush=True)
-            time.sleep(wait)
+    """Open Data retrieve, retried because the CDN occasionally drops a long download."""
+    return _with_retry(lambda: Client("ecmwf").retrieve(**request), "retrieve", tries, wait)
 
 
 def fetch(param: Literal["tp", "sf"], run: datetime, out: Path) -> Path:
