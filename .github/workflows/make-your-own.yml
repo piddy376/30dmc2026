@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       countries:
-        description: "Comma list of ISO codes (e.g. lu,it,tr) or 'all'"
+        description: "Comma list of ISO codes (e.g. lu,it,tr) or 'all'. Only 'all' publishes the site; a subset skips publish and uploads the rendered files as a workflow artifact (preview-RUN_ID) instead"
         default: all
         required: false
 
@@ -20,10 +20,12 @@ concurrency: make-your-own
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       run: ${{ steps.plan.outputs.run }}
       isos: ${{ steps.plan.outputs.isos }}
       countries: ${{ steps.plan.outputs.countries }}
+      skip: ${{ steps.plan.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,9 +37,10 @@ jobs:
       - id: plan
         env:
           COUNTRIES: ${{ inputs.countries || (github.event_name == 'push' && 'all') || 'all' }}
+          EVENT: ${{ github.event_name }}
         run: |
           python - <<'PY'
-          import json, os
+          import json, os, urllib.request
           from make_your_own.fields import latest_run
           from make_your_own.states import STATES
           run = f"{latest_run('tp'):%Y%m%d%H}"
@@ -50,14 +53,24 @@ jobs:
               if bad:
                   raise SystemExit(f"unknown country codes: {bad}")
               countries = ",".join(isos)
+          skip = False
+          if raw == "all" and os.environ["EVENT"] == "schedule":
+              # the scheduled run is a no-op when the live site already shows this run
+              try:
+                  live = json.load(urllib.request.urlopen("https://piddy376.github.io/30dmc2026-videos/manifest.json", timeout=20))
+                  skip = live.get("run", "").replace("-", "").replace("T", "")[:10] == run
+              except Exception as exc:
+                  print("no live manifest to compare:", exc)
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"run={run}\nisos={json.dumps(isos)}\ncountries={countries}\n")
+              f.write(f"run={run}\nisos={json.dumps(isos)}\ncountries={countries}\nskip={'true' if skip else 'false'}\n")
           print(run, isos)
           PY
 
   fetch:
     needs: plan
+    if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       matrix:
         param: [tp, sf]
@@ -78,6 +91,7 @@ jobs:
 
   render:
     needs: [plan, fetch]
+    if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -87,7 +101,13 @@ jobs:
         iso: ${{ fromJSON(needs.plan.outputs.isos) }}
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install ffmpeg
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y ffmpeg && exit 0
+            echo "apt attempt $i failed"; sleep 15
+          done
+          exit 1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -112,7 +132,9 @@ jobs:
 
   publish:
     needs: [plan, render]
+    if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -142,17 +164,37 @@ jobs:
           cp assets/ECMWF_Core_Logo_RGB.png site/
           touch site/.nojekyll
           du -sh site
-      - uses: webfactory/ssh-agent@v0.9.0
+      - name: Upload preview (subset run)
+        if: needs.plan.outputs.countries != ''
+        uses: actions/upload-artifact@v4
         with:
-          ssh-private-key: ${{ secrets.VIDEOS_DEPLOY_KEY }}
+          name: preview-${{ github.run_id }}
+          path: site/
+          retention-days: 7
       - name: Publish to gh-pages
+        if: needs.plan.outputs.countries == ''
         env:
           RUN: ${{ needs.plan.outputs.run }}
+          DEPLOY_KEY: ${{ secrets.VIDEOS_DEPLOY_KEY }}
         run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_videos
+          chmod 600 ~/.ssh/id_videos
+          # GitHub's published SSH host keys (https://api.github.com/meta)
+          cat > ~/.ssh/known_hosts <<'KEYS'
+          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+          github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+          KEYS
           cd site
           git init -q -b gh-pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -q -m "Videos for run $RUN"
-          git push --force git@github.com:piddy376/30dmc2026-videos.git HEAD:gh-pages
+          GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_videos -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
+            git push --force git@github.com:piddy376/30dmc2026-videos.git HEAD:gh-pages
+      - name: Remove deploy key
+        if: always()
+        run: rm -f ~/.ssh/id_videos
