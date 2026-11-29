@@ -15,7 +15,7 @@ authors:
 Every day, the latest ECMWF 9 km forecast is turned into a short video of 3D hexagons: columns grow as the
 rain (or snow) piles up over the next ten days, and glow while it is falling right now. There is one video
 for each of ECMWF's Member and Co-operating States, in rain and snow versions, rebuilt from the 00 UTC run.
-They are made the same way as the [Day 20 notebooks](day20_hexagons_italy), with a QR code pointing back to the picker.
+They are made the same way as the Day 20 notebooks ([Italy](day20_hexagons_italy.ipynb) and [Alps](day20_hexagons_alps.ipynb)), with a QR code pointing back to the picker.
 
 ## [Pick your country and save your video →](https://piddy376.github.io/30dmc2026-videos/)
 

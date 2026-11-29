@@ -21,8 +21,8 @@ select{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-
 :focus-visible{outline:3px solid #8ab8e0;outline-offset:2px}
 .frame{background:var(--land);border-radius:8px;aspect-ratio:1080/1350;overflow:hidden;position:relative}
 .frame img{width:100%;height:100%;object-fit:contain;display:block}
-.msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--mut);background:var(--land)}
-.msg[hidden]{display:none}
+.note{margin:0 0 12px;padding:10px 12px;border-left:3px solid var(--acc);background:var(--land);color:var(--ink);font-size:.95rem}
+.note[hidden]{display:none}
 .run{color:var(--mut);font-size:.9rem;margin:8px 0 16px}
 #save{width:100%;font:inherit;font-weight:600;padding:14px;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer}
 #save:disabled{background:#b9c4cf;cursor:not-allowed}
@@ -52,10 +52,10 @@ a{color:var(--acc)}
 
   <div class="frame">
     <img id="poster" alt="">
-    <div class="msg" id="dry" hidden></div>
-  </div>
+      </div>
   <p class="run" id="run"></p>
 
+  <p id="dry" class="note" hidden></p>
   <button type="button" id="save">Save video</button>
   <p id="status" role="status" aria-live="polite"></p>
 </div>
@@ -63,7 +63,7 @@ a{color:var(--acc)}
 <footer>
   <p>Data: ECMWF IFS 9 km open data, CC BY 4.0. © ECMWF · Source: www.ecmwf.int</p>
   <p>Just for fun, not an official ECMWF product.</p>
-  <p>How it is made: <a href="https://piddy376.github.io/30dmc2026/day20_hexagons_italy">Day 20 Italy notebook</a> · <a href="https://piddy376.github.io/30dmc2026/day20_hexagons_alps">Day 20 Alps notebook</a></p>
+  <p>How it is made: <a href="https://piddy376.github.io/30dmc2026/day20-hexagons-italy">Day 20 Italy notebook</a> · <a href="https://piddy376.github.io/30dmc2026/day20-hexagons-alps">Day 20 Alps notebook</a></p>
 </footer>
 </main>
 <script>
@@ -100,8 +100,9 @@ a{color:var(--acc)}
     ['rain','snow'].forEach(function(k){$('v-'+k).setAttribute('aria-pressed',String(k===cur.v))});
     poster.src=e.poster;
     poster.alt='Still frame of the '+cur.v+' forecast hexagons for '+s.name;
-    if(e.has_precip){dry.hidden=true;save.disabled=false}
-    else{dry.hidden=false;dry.textContent='No '+cur.v+' forecast for '+s.name+' in this run';save.disabled=true}
+    save.disabled=false;
+    if(e.has_precip){dry.hidden=true}
+    else{dry.hidden=false;dry.textContent='No '+cur.v+' forecast for '+s.name+' in this run'}
     status.textContent='';
     writeUrl();
   }
@@ -112,7 +113,6 @@ a{color:var(--acc)}
   }
   save.addEventListener('click',function(){
     var s=byIso[cur.c],e=s[cur.v];
-    if(!e.has_precip)return;
     var name=cur.c+'_'+cur.v+'.mp4';
     save.disabled=true;status.textContent='Getting your video...';
     fetch(e.mp4).then(function(r){if(!r.ok)throw new Error(r.status);return r.blob()}).then(function(b){
@@ -120,12 +120,13 @@ a{color:var(--acc)}
       var title=s.name+' '+cur.v+' forecast';
       if(navigator.canShare&&navigator.canShare({files:[file]})){
         return navigator.share({files:[file],title:title}).then(function(){status.textContent=''}).catch(function(err){
-          status.textContent=(err&&err.name==='AbortError')?'':'Could not open the share sheet, try again.';
+          if(err&&err.name==='AbortError'){status.textContent='';return}
+          download(file);status.textContent='Saved as '+name;
         });
       }
       download(file);status.textContent='Saved as '+name;
     }).catch(function(){status.textContent='Could not get the video, try again.'})
-    .then(function(){save.disabled=!byIso[cur.c][cur.v].has_precip});
+    .then(function(){save.disabled=false});
   });
   sel.addEventListener('change',function(){cur.c=sel.value;render()});
   document.querySelectorAll('.toggle button').forEach(function(b){
