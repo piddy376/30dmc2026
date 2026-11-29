@@ -1,6 +1,8 @@
 from make_your_own.states import STATES
 from make_your_own.geometry import country_shape, choose_res, hexagons, HexIndex
+import h3
 import numpy as np
+from shapely.geometry import Point
 
 def test_states_table():
     assert len(STATES) == 35
@@ -17,6 +19,13 @@ def test_shape_drops_far_territories():
     assert country_shape("Norway").bounds[3] < 72           # no Svalbard
     assert country_shape("Denmark").bounds[0] > -10         # no Greenland / Faroes
     assert country_shape("Portugal").bounds[0] > -10        # no Azores / Madeira
+    assert country_shape("Spain").bounds[1] > 34            # no Canaries
+
+def test_shape_keeps_near_islands():
+    assert country_shape("Denmark").contains(Point(14.9, 55.1))   # Bornholm
+    assert country_shape("Italy").contains(Point(12.6, 35.5))     # Lampedusa
+
+def test_shape_morocco_cut():
     assert country_shape("Morocco").bounds[1] >= 27.66      # Western Sahara cut
 
 def test_choose_res():
@@ -29,3 +38,6 @@ def test_reduce_small_country_no_nan():
     field = np.add.outer(lat1, lon1)
     v = HexIndex(cells, lat1, lon1, res).reduce(field)
     assert len(v) == len(cells) >= 60 and np.isfinite(v).all()
+    for c, x in zip(cells, v):
+        la, lo = h3.cell_to_latlng(c)
+        assert abs(x - (la + lo)) <= 0.15, c

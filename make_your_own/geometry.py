@@ -22,9 +22,17 @@ def country_shape(admin: str):
     """Natural Earth shape with far-flung islands dropped (parts within 3 deg of the largest part)."""
     geom = _records()[admin]
     parts = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
-    mw, ms, me, mn = max(parts, key=lambda g: g.area).bounds
-    parts = [g for g in parts if g.bounds[0] <= me + 3 and g.bounds[2] >= mw - 3
-             and g.bounds[1] <= mn + 3 and g.bounds[3] >= ms - 3]
+    kept = [max(parts, key=lambda g: g.area)]
+    rest = [g for g in parts if g is not kept[0]]
+    grew = True
+    while grew:  # iterative: keep parts within 3 deg of the union of parts kept so far
+        grew = False
+        mw, ms, me, mn = unary_union(kept).bounds
+        for g in list(rest):
+            if (g.bounds[0] <= me + 3 and g.bounds[2] >= mw - 3
+                    and g.bounds[1] <= mn + 3 and g.bounds[3] >= ms - 3):
+                kept.append(g); rest.remove(g); grew = True
+    parts = kept
     shape = unary_union(parts)
     if admin == "Morocco":  # Natural Earth's Morocco includes Western Sahara: cut at 27.67 N
         shape = shape.difference(shapely.box(-20, 15, -8.6, 27.67))
@@ -73,7 +81,8 @@ class HexIndex:
             self._nearest[i] = (int(np.abs(self.lat1 - la).argmin()), int(np.abs(self.lon1 - lo).argmin()))
 
     def reduce(self, field):
-        flat = np.asarray(field, dtype=float).ravel()
+        field = np.asarray(field, dtype=float)
+        flat = field.ravel()
         n = len(self.cells)
         out = np.bincount(self._which, flat[self._keep], n) / np.maximum(self._count, 1)
         for i, (r, c) in self._nearest.items():
